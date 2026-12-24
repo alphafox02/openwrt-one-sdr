@@ -1,19 +1,36 @@
 /* SPDX-License-Identifier: MIT
  * Copyright 2026 CEMAXECUTER LLC.
  *
- * vrt-save — minimal lossless VITA 49 (VRT) receiver for validation. Binds a
- * UDP port, decodes Signal-Data packets, and writes interleaved int16 I,Q
- * (host order) to a file for offline spectrum analysis. Context packets print
- * the detected RF frequency, sample rate and data format.
+ * vrt-save — minimal VITA 49 (VRT) receiver for validation. Binds a UDP port and
+ * writes interleaved int16 I,Q (host order) to a file for offline spectrum
+ * analysis, whatever the wire format: Ci8 and packed 14-bit are scaled to the
+ * same left-justified int16 range as Ci16. Exits 1 if the stream stops for 2 s
+ * before SAMPLES complex samples have arrived.
  *
  *   vrt-save PORT OUTFILE SAMPLES
  */
 #include <arpa/inet.h>
-#include <stdint.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
+
+#include "vrt-parse.h"
+
+static void sample(const struct vrt_state *s, const uint8_t *p, size_t k, int16_t iq[2])
+{
+	if (s->packed) {
+		iq[0] = (int16_t)(vrt_get14(p, k * 28) * 4);
+		iq[1] = (int16_t)(vrt_get14(p, k * 28 + 14) * 4);
+	} else if (s->bits == 16) {
+		iq[0] = (int16_t)(p[k * 4] << 8 | p[k * 4 + 1]);
+		iq[1] = (int16_t)(p[k * 4 + 2] << 8 | p[k * 4 + 3]);
+	} else {
+		iq[0] = (int16_t)((int8_t)p[k * 2] * 256);
+		iq[1] = (int16_t)((int8_t)p[k * 2 + 1] * 256);
+	}
+}
 
 int main(int argc, char **argv)
 {
@@ -24,44 +41,49 @@ int main(int argc, char **argv)
 	struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
 				  .sin_addr.s_addr = htonl(INADDR_ANY) };
 	int rb = 16 << 20;
-	setsockopt(s, SOL_SOCKET, SO_RCVBUF, &rb, sizeof(rb));
+	if (setsockopt(s, SOL_SOCKET, SO_RCVBUF, &rb, sizeof(rb))) {
+		perror("cannot get a 16 MiB receive buffer (on macOS raise kern.ipc.maxsockbuf)");
+		return 1;
+	}
 	if (bind(s, (void *)&sa, sizeof(sa))) { perror("bind"); return 1; }
 	FILE *f = fopen(outp, "wb");
 	if (!f) { perror(outp); return 1; }
 
-	uint8_t d[65536];
-	int16_t iq[32768];
-	long got = 0; unsigned long pkts = 0, gaps = 0; int last = -1; int bits = 16;
+	static uint8_t d[65536];
+	struct vrt_state state = {0};
+	long got = 0;
+	unsigned long pkts = 0, gaps = 0, bad = 0;
 	while (got < want) {
 		ssize_t n = recvfrom(s, d, sizeof(d), 0, 0, 0);
-		if (n < 8) continue;
-		uint32_t w0 = ntohl(*(uint32_t *)d);
-		unsigned t = (w0 >> 28) & 0xF, sz = (w0 & 0xFFFF) * 4, cnt = (w0 >> 16) & 0xF;
-		if (t == 0x4) {
-			uint32_t cif0 = ntohl(*(uint32_t *)(d + 8)); unsigned off = 12;
-			double rf = 0, sr = 0; unsigned fmtw = 0;
-			if (cif0 & (1u << 27)) { int64_t v = ((int64_t)ntohl(*(uint32_t*)(d+off))<<32)|ntohl(*(uint32_t*)(d+off+4)); rf = v/1048576.0; off += 8; }
-			if (cif0 & (1u << 21)) { int64_t v = ((int64_t)ntohl(*(uint32_t*)(d+off))<<32)|ntohl(*(uint32_t*)(d+off+4)); sr = v/1048576.0; off += 8; }
-			if (cif0 & (1u << 15)) { fmtw = ntohl(*(uint32_t*)(d+off)); bits = (fmtw & 0x1F) + 1; }
-			fprintf(stderr, "context: rf=%.0f Hz rate=%.0f Hz bits=%d\n", rf, sr, bits);
+		if (n < 0) {
+			if (errno != EAGAIN && errno != EWOULDBLOCK) perror("recvfrom");
+			break;
+		}
+		struct vrt_packet pkt;
+		unsigned bits = state.bits;
+		int kind = vrt_parse(d, (size_t)n, &state, &pkt);
+		if (!kind) { bad++; continue; }
+		if (kind == 1) {
+			if (state.bits != bits)
+				fprintf(stderr, "context: rf=%.0f Hz rate=%.0f Hz bits=%u\n",
+					state.freq_fixed / 1048576.0, state.rate_fixed / 1048576.0, state.bits);
+			gaps += pkt.boundary;
 			continue;
 		}
-		if (t != 0x0 && t != 0x1) continue;
-		unsigned hdr = 1 + (t == 0x1 ? 1 : 0);
-		if (sz > (unsigned)n) sz = n;
-		unsigned pbytes = sz - hdr * 4;
-		const uint8_t *p = d + hdr * 4;
-		if (last >= 0 && ((last + 1) & 0xF) != (int)cnt) gaps++;
-		last = cnt; pkts++;
-		unsigned nv = pbytes / 2;                     /* int16 values */
-		if (nv > 32768) nv = 32768;
-		for (unsigned i = 0; i < nv; i++)
-			iq[i] = (int16_t)((p[i*2] << 8) | p[i*2+1]);   /* BE -> host */
-		fwrite(iq, 2, nv, f);
-		got += nv / 2;
+		if (!pkts++) {                     /* from here on, silence means the stream ended */
+			struct timeval idle = { .tv_sec = 2 };
+			setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof(idle));
+		}
+		gaps += pkt.boundary;
+		for (size_t k = 0; k < pkt.count; k++) {
+			int16_t iq[2];
+			sample(&state, pkt.samples, k, iq);
+			if (fwrite(iq, sizeof(iq), 1, f) != 1) { perror(outp); return 1; }
+		}
+		got += (long)pkt.count;
 	}
-	fclose(f);
-	fprintf(stderr, "saved %ld complex samples, %lu pkts, %lu seq gaps, bits=%d\n",
-		got, pkts, gaps, bits);
-	return 0;
+	if (fclose(f)) { perror(outp); return 1; }
+	fprintf(stderr, "saved %ld complex samples, %lu pkts, %lu seq gaps, %lu rejected, bits=%u\n",
+		got, pkts, gaps, bad, state.bits);
+	return got < want;
 }
