@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """vrt-save records what iq-vita49 sends, in both formats, and gives up on a dead stream."""
+import os
 from pathlib import Path
+import signal
 import socket
 import struct
 import subprocess
@@ -31,7 +33,7 @@ class Record(unittest.TestCase):
         try:
             time.sleep(0.3)  # vrt-save prints nothing until data arrives; give it time to bind
             if send:
-                send(port)
+                send(port, saver)
             else:
                 subprocess.run([str(self.dir / 'iq-vita49'), '--dst', f'127.0.0.1:{port}', '--format', fmt],
                                input=payload, check=True, timeout=10, capture_output=True)
@@ -52,7 +54,7 @@ class Record(unittest.TestCase):
         self.assertEqual(data, b''.join(struct.pack('=hh', *s) for s in sent))
 
     def test_packed14_is_scaled_to_int16(self):
-        def send(port):
+        def send(port, saver):
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             fmt = (1 << 31) | (1 << 29) | (13 << 6) | 13
             sock.sendto(struct.pack('>IIIQQII', 0x40000009, 1, (1 << 27) | (1 << 21) | (1 << 15),
@@ -64,6 +66,34 @@ class Record(unittest.TestCase):
         code, data, errors = self.record(None, None, 8, send)
         self.assertEqual(code, 0, errors)
         self.assertEqual(data, struct.pack('=hh', 400, -800) * 8)
+
+    def test_records_faster_than_a_40_msps_radio(self):
+        # Queued in batches while the recorder is stopped, so the CPU time is the
+        # work per packet and not wakeups. A batch fits Linux's default buffer.
+        batches, batch, per_packet = 30, 150, 512
+        packets = batches * batch
+        def send(port, saver):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            fmt = (1 << 29) | (7 << 6) | 7
+            sock.sendto(struct.pack('>IIIQQII', 0x40000009, 1, (1 << 27) | (1 << 21) | (1 << 15),
+                                    2437000000 << 20, 40000000 << 20, fmt, 0), ('127.0.0.1', port))
+            body = bytes(2 * per_packet)
+            for n in range(packets):
+                if n % batch == 0:
+                    os.kill(saver.pid, signal.SIGSTOP)
+                head = 0x10000000 | (n % 16) << 16 | (2 + len(body) // 4)
+                sock.sendto(struct.pack('>II', head, 1) + body, ('127.0.0.1', port))
+                if n % batch == batch - 1:
+                    os.kill(saver.pid, signal.SIGCONT)
+                    time.sleep(0.01)
+            sock.close()
+        before = os.times()
+        code, data, errors = self.record(None, None, packets * per_packet, send)
+        after = os.times()
+        self.assertEqual(code, 0, errors)
+        cpu = (after.children_user + after.children_system
+               - before.children_user - before.children_system)
+        self.assertLess(cpu, packets * per_packet / 40e6, 'slower than the radio delivers')
 
     def test_short_stream_ends_and_reports(self):
         code, data, errors = self.record('ci16', bytes(4 * 1024), 1_000_000)

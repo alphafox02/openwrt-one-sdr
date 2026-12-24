@@ -18,18 +18,18 @@
 
 #include "vrt-parse.h"
 
-static void sample(const struct vrt_state *s, const uint8_t *p, size_t k, int16_t iq[2])
+/* One packet's samples at a time: a call per sample cannot keep up with 40 Msps. */
+static void decode(const struct vrt_state *s, const uint8_t *p, size_t count, int16_t *iq)
 {
-	if (s->packed) {
-		iq[0] = (int16_t)(vrt_get14(p, k * 28) * 4);
-		iq[1] = (int16_t)(vrt_get14(p, k * 28 + 14) * 4);
-	} else if (s->bits == 16) {
-		iq[0] = (int16_t)(p[k * 4] << 8 | p[k * 4 + 1]);
-		iq[1] = (int16_t)(p[k * 4 + 2] << 8 | p[k * 4 + 3]);
-	} else {
-		iq[0] = (int16_t)((int8_t)p[k * 2] * 256);
-		iq[1] = (int16_t)((int8_t)p[k * 2 + 1] * 256);
-	}
+	if (s->packed)
+		for (size_t k = 0; k < 2 * count; k++)
+			iq[k] = (int16_t)(vrt_get14(p, k * 14) * 4);
+	else if (s->bits == 16)
+		for (size_t k = 0; k < 2 * count; k++)
+			iq[k] = (int16_t)(p[2 * k] << 8 | p[2 * k + 1]);
+	else
+		for (size_t k = 0; k < 2 * count; k++)
+			iq[k] = (int16_t)((int8_t)p[k] * 256);
 }
 
 int main(int argc, char **argv)
@@ -75,11 +75,9 @@ int main(int argc, char **argv)
 			setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof(idle));
 		}
 		gaps += pkt.boundary;
-		for (size_t k = 0; k < pkt.count; k++) {
-			int16_t iq[2];
-			sample(&state, pkt.samples, k, iq);
-			if (fwrite(iq, sizeof(iq), 1, f) != 1) { perror(outp); return 1; }
-		}
+		static int16_t iq[65536]; /* holds any datagram's samples, two values each */
+		decode(&state, pkt.samples, pkt.count, iq);
+		if (fwrite(iq, 2 * sizeof(*iq), pkt.count, f) != pkt.count) { perror(outp); return 1; }
 		got += (long)pkt.count;
 	}
 	if (fclose(f)) { perror(outp); return 1; }
