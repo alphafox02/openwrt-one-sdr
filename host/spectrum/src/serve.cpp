@@ -76,7 +76,9 @@ double wall_ms()
     return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-double steady_s() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
+// Seconds on the stream's clock, which its timestamps are in. Changed for openwrt-one-sdr: on macOS
+// std::chrono::steady_clock is a different clock.
+double stream_s() { return w1700k_stream_now_ns() / 1e9; }
 
 // A whole number in [low, high] from a client message.
 int integer_field(const JsonValue &m, const char *key, int low, int high)
@@ -813,7 +815,7 @@ private:
             mark_spectrum_ = spectrum;
             mark_in_ = in;
         }
-        const bool live = in.last_any && steady_s() - in.last_any < 1;
+        const bool live = in.last_any && stream_s() - in.last_any < 1;
         const double run_seconds = in.run ? in.last_any - in.run_started : 0;
         const Tuning tuning = engine_.tuning();
 

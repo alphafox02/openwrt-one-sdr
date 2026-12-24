@@ -3,7 +3,6 @@
 
 #include <cmath>
 #include <sys/mman.h>
-#include <sys/stat.h>
 
 namespace {
 
@@ -19,23 +18,18 @@ StreamClient::StreamClient(std::string name) : name_(std::move(name)) { refresh(
 void StreamClient::refresh()
 {
     std::shared_ptr<const StreamView> current = view();
-    if (current) {
-        // The same object while it is live; a stopped service's object is replaced once a new one
-        // exists under the name.
-        if (w1700k_stream_alive(current->header())) return;
-        struct stat st;
-        const int fd = shm_open(name_.c_str(), O_RDONLY, 0);
-        if (fd < 0) return;
-        const bool same = fstat(fd, &st) == 0 && uint64_t(st.st_ino) == current->inode();
-        close(fd);
-        if (same) return;
-    }
+    if (current && w1700k_stream_alive(current->header())) return;
     size_t bytes = 0;
-    uint64_t inode = 0;
-    w1700k_stream_header *h = w1700k_stream_open(name_.c_str(), 1, &bytes, &inode);
+    w1700k_stream_header *h = w1700k_stream_open(name_.c_str(), 1, &bytes);
     if (!h) return;
+    // A stopped service's object stays under the name until a new service replaces it. Changed for
+    // openwrt-one-sdr: told apart by process, because macOS gives shared memory no inode.
+    if (current && h->service_pid == current->header()->service_pid) {
+        munmap(h, bytes);
+        return;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
-    view_ = std::make_shared<const StreamView>(h, bytes, inode, ++epoch_);
+    view_ = std::make_shared<const StreamView>(h, bytes, ++epoch_);
     write_control(h);
 }
 

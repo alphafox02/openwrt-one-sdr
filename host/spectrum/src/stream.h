@@ -17,14 +17,13 @@ constexpr unsigned kSliceSamples = W1700K_STREAM_SLICE;
 // One mapping of the service's object; unmapped when the last user lets go.
 class StreamView {
 public:
-    StreamView(w1700k_stream_header *h, size_t bytes, uint64_t inode, uint64_t epoch)
-        : h_(h), bytes_(bytes), inode_(inode), epoch_(epoch) {}
+    StreamView(w1700k_stream_header *h, size_t bytes, uint64_t epoch)
+        : h_(h), bytes_(bytes), epoch_(epoch) {}
     ~StreamView();
     StreamView(const StreamView &) = delete;
     StreamView &operator=(const StreamView &) = delete;
 
     w1700k_stream_header *header() const { return h_; }
-    uint64_t inode() const { return inode_; }
     uint64_t epoch() const { return epoch_; }
     uint64_t capacity() const { return h_->ring_slices; }
     uint64_t tag(uint64_t index) const
@@ -53,7 +52,7 @@ public:
 private:
     w1700k_stream_header *h_;
     size_t bytes_;
-    uint64_t inode_, epoch_;
+    uint64_t epoch_;
 };
 
 class StreamClient {
@@ -77,7 +76,7 @@ public:
         uint64_t datagrams = 0, bytes = 0, slices = 0, packed = 0, events = 0, lost = 0;
         uint64_t pieces = 0, bad = 0, late = 0, before_start = 0, duplicates = 0, socket_drops = 0;
         uint64_t spare_words = 0, stale_slices = 0, stale_lines = 0, flattened = 0, saturated = 0, overruns = 0;
-        double run_started = 0, last_any = 0;  // steady seconds
+        double run_started = 0, last_any = 0;  // seconds on the stream's clock
         bool flatten_active = false;
     };
     Stats stats() const;

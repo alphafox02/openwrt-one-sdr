@@ -139,11 +139,9 @@ static inline int w1700k_stream_alive(const struct w1700k_stream_header *h)
 /*
  * Maps the service's shared memory (name NULL: W1700K_STREAM_NAME); `writable` for a consumer that
  * writes the control words. Returns NULL with errno set: ENOENT while no service has created it,
- * EPROTO for another layout. *bytes receives the mapping's length (for munmap), *inode the
- * object's inode (a restarted service creates a new one).
+ * EPROTO for another layout. *bytes receives the mapping's length (for munmap).
  */
-static inline struct w1700k_stream_header *w1700k_stream_open(const char *name, int writable, size_t *bytes,
-							      uint64_t *inode)
+static inline struct w1700k_stream_header *w1700k_stream_open(const char *name, int writable, size_t *bytes)
 {
 	struct w1700k_stream_header *h;
 	struct stat st;
@@ -156,20 +154,20 @@ static inline struct w1700k_stream_header *w1700k_stream_open(const char *name, 
 		errno = EPROTO;
 		return NULL;
 	}
+	/* Changed for openwrt-one-sdr: macOS rounds the object up to a whole page, so it may be
+	 * longer than total_bytes. */
 	h = (struct w1700k_stream_header *)mmap(NULL, (size_t)st.st_size,
 						writable ? PROT_READ | PROT_WRITE : PROT_READ, MAP_SHARED, fd, 0);
 	close(fd);
 	if (h == MAP_FAILED)
 		return NULL;
 	if (h->magic != W1700K_STREAM_MAGIC || h->version != W1700K_STREAM_VERSION ||
-	    h->slice_samples != W1700K_STREAM_SLICE || h->total_bytes != (uint64_t)st.st_size) {
+	    h->slice_samples != W1700K_STREAM_SLICE || h->total_bytes > (uint64_t)st.st_size) {
 		munmap(h, (size_t)st.st_size);
 		errno = EPROTO;
 		return NULL;
 	}
 	*bytes = (size_t)st.st_size;
-	if (inode)
-		*inode = (uint64_t)st.st_ino;
 	return h;
 }
 
