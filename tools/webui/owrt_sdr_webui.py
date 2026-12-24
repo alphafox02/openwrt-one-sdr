@@ -66,6 +66,17 @@ def decode(window):
     return p0, p1
 
 
+def parse_centre_hz(iw_dev_output):
+    """Centre of the first 2.4 GHz block in `iw dev`; 0.0 if there is none.
+
+    The radio captures around center1, which at 40 MHz is not the primary channel.
+    """
+    for primary, centre in re.findall(r"channel \d+ \((\d+) MHz\).*?center1: (\d+) MHz", iw_dev_output):
+        if int(primary) < 3000:
+            return int(centre) * 1e6
+    return 0.0
+
+
 def psd_dbfs(x, n):
     """Averaged Hann periodogram, DC centred, scaled so a full-scale tone ~ 0 dBFS."""
     win = np.hanning(n)
@@ -104,10 +115,7 @@ class Stream(threading.Thread):
                               text=True, timeout=15).stdout
 
     def centre_hz(self):
-        for mhz in re.findall(r"channel \d+ \((\d+) MHz\)", self.iw_dev()):
-            if int(mhz) < 3000:
-                return int(mhz) * 1e6
-        return 0.0
+        return parse_centre_hz(self.iw_dev())
 
     def scan_aps(self):
         """One-shot neighbour scan on the 2.4 GHz vif (before streaming starts)."""
