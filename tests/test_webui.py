@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Snapshot viewer: which frequency the capture is centred on, and the decode."""
 import importlib.util
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 import numpy as np
@@ -29,6 +32,23 @@ class Centre(unittest.TestCase):
 
     def test_no_2g4_interface(self):
         self.assertEqual(webui.parse_centre_hz(iw(36, 5180, 80, 5210)), 0.0)
+
+
+class StartDaemon(unittest.TestCase):
+    def test_starts_the_daemon_when_it_is_not_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            def script(name, body):
+                (tmp / name).write_text('#!/bin/sh\n' + body + '\n')
+                (tmp / name).chmod(0o755)
+            # BusyBox `pgrep -f` also matches the shell that runs it.
+            script('pgrep', 'ps -o command= -p $PPID | grep -q -- "$2"')
+            script('pidof', 'exit 1')
+            script('iqd', f'echo started "$@" > {tmp}/started')
+            command = webui.start_iqd_command(7700, str(tmp / 'iqd'), str(tmp / 'log'))
+            subprocess.run(['sh', '-c', command + '; :'], check=False, timeout=10,
+                           env=dict(os.environ, PATH=f'{tmp}:{os.environ["PATH"]}'))
+            self.assertEqual((tmp / 'started').read_text(), 'started --port 7700\n')
 
 
 class Decode(unittest.TestCase):

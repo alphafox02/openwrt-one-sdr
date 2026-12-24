@@ -66,6 +66,13 @@ def decode(window):
     return p0, p1
 
 
+def start_iqd_command(port, iqd="/root/iqd", log="/tmp/iqd.log"):
+    """Router shell command that starts the capture daemon unless it is running."""
+    # pidof, not pgrep -f: BusyBox pgrep -f matches the shell running this line.
+    return (f"pidof {os.path.basename(iqd)} >/dev/null || "
+            f"({iqd} --port {port} >{log} 2>&1 & sleep 1; cat {log})")
+
+
 def parse_centre_hz(iw_dev_output):
     """Centre of the first 2.4 GHz block in `iw dev`; 0.0 if there is none.
 
@@ -103,10 +110,8 @@ class Stream(threading.Thread):
 
     def ensure_iqd(self):
         """Make sure the iqd daemon is running on the router (start it if not)."""
-        r = subprocess.run(ssh_cmd(self.cfg,
-            "pgrep -f /root/iqd >/dev/null || "
-            "(/root/iqd --port %d >/tmp/iqd.log 2>&1 & sleep 1; cat /tmp/iqd.log)"
-            % self.cfg.iqd_port), capture_output=True, text=True, timeout=20)
+        r = subprocess.run(ssh_cmd(self.cfg, start_iqd_command(self.cfg.iqd_port)),
+                           capture_output=True, text=True, timeout=20)
         if "not found" in (r.stdout + r.stderr):
             raise RuntimeError("iqd not on router (/root/iqd); build+push it first")
 
