@@ -24,6 +24,12 @@ STOCK_MD5=e11d45ca356de61d17b1024097ef8137
 ssh_board() { ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "root@$BOARD" "$@"; }
 copy_board() { scp -O -i "$KEY" -o StrictHostKeyChecking=accept-new "$@"; }
 
+# This installs services that run at boot and has only been tested on the OpenWrt One.
+[ "$(ssh_board cat /tmp/sysinfo/board_name)" = openwrt,one ] || {
+    echo "refusing: $0 is only for the OpenWrt One (other boards: tools/live/sdr-push.sh)" >&2
+    exit 1
+}
+
 # Resolve bundle files whether this runs from the release tarball (flat) or from
 # the repo checkout (artifacts built by deploy.sh / the release packer).
 find_file() {
