@@ -22,7 +22,8 @@ OUT=$ROOT/build/out/$BOARD
 BUILD=$OPENWRT/build_dir/target-aarch64_cortex-a53_musl
 MT76=$BUILD/linux-mediatek_filogic/mt76-2024.10.28~c246fa54
 PATCH=$ROOT/kernel/mt7915-icap/complete-local.patch
-CC=$OPENWRT/staging_dir/toolchain-aarch64_cortex-a53_gcc-13.3.0_musl/bin/aarch64-openwrt-linux-musl-gcc
+TOOLCHAIN=$OPENWRT/staging_dir/toolchain-aarch64_cortex-a53_gcc-13.3.0_musl/bin/aarch64-openwrt-linux-musl
+CC=$TOOLCHAIN-gcc
 
 if [ ! -d "$OPENWRT/.git" ]; then
     mkdir -p "$ROOT/build"
@@ -33,15 +34,18 @@ git checkout -q "$PIN"
 ./scripts/feeds update -a
 ./scripts/feeds install -a
 
+# The capture knobs live in mt76's testmode.c, which is built only with testmode.
+# The option changes mac80211's layout, so image and driver must both have it.
 cat > .config <<CONFIG
 CONFIG_TARGET_mediatek=y
 CONFIG_TARGET_mediatek_filogic=y
 CONFIG_TARGET_mediatek_filogic_DEVICE_$BOARD=y
+CONFIG_PACKAGE_CFG80211_TESTMODE=y
 CONFIG
 make defconfig
-grep -qx "CONFIG_TARGET_mediatek_filogic_DEVICE_$BOARD=y" .config || {
-    echo "OpenWrt at $PIN has no device $BOARD" >&2; exit 1;
-}
+for option in "TARGET_mediatek_filogic_DEVICE_$BOARD" PACKAGE_CFG80211_TESTMODE; do
+    grep -qx "CONFIG_$option=y" .config || { echo "OpenWrt at $PIN did not accept CONFIG_$option" >&2; exit 1; }
+done
 
 # The image must carry the stock driver, so drop a driver patched by an earlier run.
 if [ -d "$MT76" ] && patch -d "$MT76" -p1 -R --dry-run -s -f < "$PATCH" >/dev/null 2>&1; then
@@ -55,6 +59,11 @@ cp "$image" "$OUT/sysupgrade.${image##*.}"
 
 patch -d "$MT76" -p1 < "$PATCH"
 python3 "$ROOT/kernel/mt7915-icap/rebuild.py"
+# rebuild.py links without OpenWrt's symbol check, so a function left out of the
+# module would only show up when the router refuses to load it.
+if "$TOOLCHAIN-nm" -u "$MT76/mt7915/mt7915e.ko" | grep ' mt7915_'; then
+    echo 'mt7915e.ko is missing its own functions (listed above)' >&2; exit 1
+fi
 cp "$MT76/mt7915/mt7915e.ko" "$OUT/mt7915e.vrt.ko"
 
 # apply-producer.py refuses any firmware but the pinned one.
