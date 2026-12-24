@@ -79,7 +79,7 @@ See [../firmware/streaming/README.md](../firmware/streaming/README.md).
 
 ```sh
 make -C host/spectrum                                    # viewer (zlib + FFTW3f)
-cc -O2 -I host/stream/include -o vita49-shm host/stream/vita49-shm.c -lrt
+make -C host/stream
 cc -O2 -o iq-vita49 host/stream/iq-vita49.c
 # cross-compile the on-device control daemon with the OpenWrt toolchain:
 build/openwrt/staging_dir/toolchain-*/bin/aarch64-openwrt-linux-musl-gcc \

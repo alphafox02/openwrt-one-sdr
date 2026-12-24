@@ -9,10 +9,8 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include <arpa/inet.h>
 #include <fcntl.h>
 #include <sys/mman.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -25,6 +23,7 @@
 
 #include "include/w1700k_stream.h"
 #include "flatten.h"
+#include "udp_rx.h"
 #include "vrt-parse.h"
 
 namespace {
@@ -131,46 +130,6 @@ private:
     uint64_t ring_, bytes_, index_ = 0;
 };
 
-// Batched UDP receiver.
-class UdpIn {
-public:
-    explicit UdpIn(int port) {
-        fd_ = socket(AF_INET, SOCK_DGRAM, 0);
-        sockaddr_in sa{};
-        sa.sin_family = AF_INET;
-        sa.sin_port = htons(port);
-        sa.sin_addr.s_addr = htonl(INADDR_ANY);
-        int rb = 16 << 20;
-        setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &rb, sizeof(rb));
-        timeval tv{0, 200000};
-        setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        if (bind(fd_, (sockaddr *)&sa, sizeof(sa))) { perror("bind"); exit(1); }
-        for (int i = 0; i < kVlen; i++) {
-            iov_[i].iov_base = bufs_[i];
-            iov_[i].iov_len = sizeof(bufs_[i]);
-            memset(&msgs_[i].msg_hdr, 0, sizeof(msgs_[i].msg_hdr));
-            msgs_[i].msg_hdr.msg_iov = &iov_[i];
-            msgs_[i].msg_hdr.msg_iovlen = 1;
-        }
-    }
-    ~UdpIn() { if (fd_ >= 0) close(fd_); }
-    UdpIn(const UdpIn &) = delete;
-    UdpIn &operator=(const UdpIn &) = delete;
-
-    int recv() { return recvmmsg(fd_, msgs_, kVlen, MSG_WAITFORONE, nullptr); }
-    const uint8_t *datagram(int i) const { return bufs_[i]; }
-    unsigned length(int i) const { return msgs_[i].msg_len; }
-    bool truncated(int i) const { return msgs_[i].msg_hdr.msg_flags & MSG_TRUNC; }
-
-    static constexpr int kVlen = 128;
-
-private:
-    int fd_ = -1;
-    uint8_t bufs_[kVlen][2048];
-    mmsghdr msgs_[kVlen];
-    iovec iov_[kVlen];
-};
-
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -190,7 +149,8 @@ int main(int argc, char **argv) {
     }
     StreamRing stream(name, ring);
     w1700k_stream_header *h = stream.header();
-    UdpIn in(port);
+    udp_rx *in = udp_rx_open(port, 16 << 20);
+    if (!in) return 1;
     const Flatten *flat = nullptr;
     FlattenRun run;
     fprintf(stderr, "vita49-shm-flat: UDP :%d -> shm %s (%llu slices)\n",
@@ -206,7 +166,7 @@ int main(int argc, char **argv) {
     double dc_i = 0, dc_q = 0;  // running means for the optional DC blocker
 
     for (;;) {
-        int got = in.recv();
+        int got = udp_rx_recv(in);
         uint64_t t = StreamRing::now();
         if (t - last_hb > kHeartbeatNs) {
             store(&h->heartbeat_ns, t);
@@ -222,10 +182,10 @@ int main(int argc, char **argv) {
         }
 
         for (int mi = 0; mi < got; mi++) {
-            const uint8_t *d = in.datagram(mi);
-            unsigned n = in.length(mi);
+            const uint8_t *d = udp_rx_data(in, mi);
+            unsigned n = udp_rx_len(in, mi);
             vrt_packet pkt{};
-            int kind = in.truncated(mi) ? 0 : vrt_parse(d, n, &parser, &pkt);
+            int kind = udp_rx_truncated(in, mi) ? 0 : vrt_parse(d, n, &parser, &pkt);
             if (!kind) {
                 store(&h->bad, load(&h->bad) + 1);
                 pending_boundary = true;

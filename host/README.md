@@ -48,7 +48,7 @@ controller on real hardware has not yet been confirmed.
 
 ```sh
 make -C host/spectrum                                  # zlib + FFTW3 (single precision)
-cc -O2 -I host/stream/include -o vita49-shm host/stream/vita49-shm.c -lrt
+make -C host/stream
 ```
 
 ## Licence
