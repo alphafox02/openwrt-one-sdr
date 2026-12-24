@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Changed for openwrt-one-sdr: Job is defined here, for macOS.
 // Live power spectrum of the stream: windowed FFTs of evenly spaced blocks of samples, combined
 // per frame and converted to dBFS. Frames are computed in parallel, each by one worker, straight
 // from the stream's shared ring (stream.h).
@@ -94,7 +95,15 @@ public:
 
 private:
     struct Transform;
-    struct Job;
+    // Defined here because std::deque needs a complete type (libc++ enforces it).
+    struct Job {
+        std::shared_ptr<const StreamView> view;  // the mapping the run lives in
+        uint64_t sequence = 0, run = 0, first = 0, stride = 0;
+        unsigned blocks = 0;
+        std::shared_ptr<const Transform> transform;
+        Tuning tuning;
+        bool peak = false, remove_dc = false;
+    };
     struct Worker;
     // A tuning and the slot it applies from (ordered by run, then slot index).
     struct Segment {

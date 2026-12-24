@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
+// Changed for openwrt-one-sdr: the event loop is a Poller (os.h), for macOS.
 // A small HTTP/1.1 and WebSocket server (RFC 6455, with permessage-deflate,
-// RFC 7692) on one epoll thread: static files, and WebSocket clients at /ws.
+// RFC 7692) on one event-loop thread: static files, and WebSocket clients at /ws.
 #pragma once
 
 #include <atomic>
@@ -11,6 +12,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "os.h"
 
 // A file of the web UI compiled into the tool (build/web_assets.cpp).
 struct EmbeddedFile {
@@ -73,7 +76,8 @@ private:
     std::string web_dir_;
     std::vector<std::unique_ptr<Asset>> assets_;
     std::string address_;
-    int listener_ = -1, epoll_ = -1, event_ = -1;
+    Poller poller_;
+    int listener_ = -1;
     unsigned next_id_ = 1;
     std::map<unsigned, std::unique_ptr<Connection>> connections_;
 };

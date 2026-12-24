@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Changed for openwrt-one-sdr: Job moved to spectrum.h, for macOS.
 #include "spectrum.h"
 
 #include <algorithm>
@@ -114,15 +115,6 @@ struct SpectrumEngine::Transform {
         std::lock_guard<std::mutex> lock(planner);
         fftwf_destroy_plan(plan);
     }
-};
-
-struct SpectrumEngine::Job {
-    std::shared_ptr<const StreamView> view;  // the mapping the run lives in
-    uint64_t sequence = 0, run = 0, first = 0, stride = 0;
-    unsigned blocks = 0;
-    std::shared_ptr<const Transform> transform;
-    Tuning tuning;
-    bool peak = false, remove_dc = false;
 };
 
 struct SpectrumEngine::Worker {

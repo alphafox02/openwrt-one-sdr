@@ -7,9 +7,19 @@ CXXFLAGS ?= -O3
 WARNINGS ?= -Wall -Wextra -Werror
 PREFIX ?= /usr/local
 override CXXFLAGS += -std=c++17 -pthread -I../stream/include $(WARNINGS)
-LDLIBS += -pthread -lz -lfftw3f -lrt
+LDLIBS += -pthread -lz
 
-SOURCES := $(wildcard src/*.cpp)
+# Changed for openwrt-one-sdr: also builds on macOS.
+ifeq ($(shell uname -s),Darwin)
+OS := darwin
+override CXXFLAGS += $(shell pkg-config --cflags fftw3f)
+LDLIBS += $(shell pkg-config --libs fftw3f)
+else
+OS := linux
+LDLIBS += -lfftw3f -lrt
+endif
+
+SOURCES := $(filter-out src/os_%.cpp,$(wildcard src/*.cpp)) src/os_$(OS).cpp
 OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES)) build/web_assets.o
 
 .PHONY: all clean install

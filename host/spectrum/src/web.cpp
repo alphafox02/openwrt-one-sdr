@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Changed for openwrt-one-sdr: epoll, eventfd and accept4 moved behind os.h, for macOS.
 #include "web.h"
 
 #include <algorithm>
@@ -15,8 +16,6 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -215,7 +214,7 @@ WebServer::WebServer(const std::string &listen, const std::string &web_dir, Hand
     if (int error = getaddrinfo(host.c_str(), port.c_str(), &hints, &found))
         throw std::runtime_error("cannot listen on " + listen + ": " + gai_strerror(error));
     for (addrinfo *a = found; a && listener_ < 0; a = a->ai_next) {
-        int fd = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
+        int fd = open_socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
         int yes = 1;
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
@@ -236,52 +235,33 @@ WebServer::WebServer(const std::string &listen, const std::string &web_dir, Hand
     if (listener_ < 0) throw std::runtime_error("cannot listen on " + listen + ": " + std::strerror(errno));
     set_nonblocking(listener_);
 
-    epoll_ = epoll_create1(EPOLL_CLOEXEC);
-    event_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    epoll_event ev{};
-    ev.events = EPOLLIN;
-    ev.data.u64 = 0;
-    epoll_ctl(epoll_, EPOLL_CTL_ADD, listener_, &ev);
-    ev.data.u64 = ~0ull;
-    epoll_ctl(epoll_, EPOLL_CTL_ADD, event_, &ev);
+    poller_.add(listener_, 0);
 }
 
 WebServer::~WebServer()
 {
     connections_.clear();
     if (listener_ >= 0) ::close(listener_);
-    if (event_ >= 0) ::close(event_);
-    if (epoll_ >= 0) ::close(epoll_);
 }
 
-void WebServer::wake()
-{
-    uint64_t one = 1;
-    if (write(event_, &one, sizeof(one)) < 0) {
-        // The counter is saturated only if nobody reads it; nothing to do.
-    }
-}
+void WebServer::wake() { poller_.wake(); }
 
 void WebServer::run(const std::atomic<bool> &stop)
 {
-    epoll_event events[64];
+    Poller::Event events[64];
     auto last_tick = Clock::now();
     while (!stop) {
-        int n = epoll_wait(epoll_, events, 64, 20);
-        if (n < 0 && errno != EINTR) throw std::runtime_error("epoll failed");
+        int n = poller_.wait(events, 64, 20);
         for (int i = 0; i < n; ++i) {
-            uint64_t key = events[i].data.u64;
+            uint64_t key = events[i].key;
             if (key == 0) {
                 accept_clients();
-            } else if (key == ~0ull) {
-                uint64_t count;
-                while (read(event_, &count, sizeof(count)) > 0) {
-                }
+            } else if (key == Poller::kWake) {
                 if (handler_.wake) handler_.wake();
             } else if (Connection *c = find(unsigned(key))) {
-                if (events[i].events & (EPOLLERR | EPOLLHUP)) c->dead = true;
-                if (!c->dead && (events[i].events & EPOLLIN)) receive(*c);
-                if (!c->dead && (events[i].events & EPOLLOUT)) flush(*c);
+                if (events[i].failed) c->dead = true;
+                if (!c->dead && events[i].readable) receive(*c);
+                if (!c->dead && events[i].writable) flush(*c);
             }
         }
         reap();
@@ -315,7 +295,7 @@ void WebServer::accept_clients()
     for (;;) {
         sockaddr_storage address{};
         socklen_t length = sizeof(address);
-        int fd = accept4(listener_, reinterpret_cast<sockaddr *>(&address), &length, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        int fd = accept_client(listener_, reinterpret_cast<sockaddr *>(&address), &length);
         if (fd < 0) return;
         int yes = 1;
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
@@ -330,10 +310,7 @@ void WebServer::accept_clients()
         if (getnameinfo(reinterpret_cast<sockaddr *>(&address), length, name, sizeof(name), nullptr, 0,
                         NI_NUMERICHOST) == 0)
             c->peer = name;
-        epoll_event ev{};
-        ev.events = EPOLLIN | EPOLLRDHUP;
-        ev.data.u64 = c->id;
-        epoll_ctl(epoll_, EPOLL_CTL_ADD, fd, &ev);
+        poller_.add(fd, c->id);
         connections_[c->id] = std::move(c);
     }
 }
@@ -394,10 +371,7 @@ void WebServer::flush(Connection &c)
     bool want = c.pending() != 0;
     if (want != c.writable_wait) {
         c.writable_wait = want;
-        epoll_event ev{};
-        ev.events = EPOLLIN | EPOLLRDHUP | (want ? uint32_t(EPOLLOUT) : 0u);
-        ev.data.u64 = c.id;
-        epoll_ctl(epoll_, EPOLL_CTL_MOD, c.fd, &ev);
+        poller_.want_write(c.fd, c.id, want);
     }
 }
 
@@ -409,7 +383,7 @@ void WebServer::reap()
             ++it;
             continue;
         }
-        epoll_ctl(epoll_, EPOLL_CTL_DEL, it->second->fd, nullptr);
+        poller_.remove(it->second->fd);
         ::close(it->second->fd);
         if (it->second->websocket) closed.push_back(it->first);
         it = connections_.erase(it);

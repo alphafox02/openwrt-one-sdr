@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
+// Changed for openwrt-one-sdr: pipe2 moved behind os.h, for macOS.
 #include "child.h"
+#include "os.h"
 
 #include <cerrno>
 #include <chrono>
@@ -33,8 +35,8 @@ std::string describe(int status)
 ChildProcess::ChildProcess(const std::string &command, std::function<void()> wake) : wake_(std::move(wake))
 {
     int in[2], out[2];
-    if (pipe2(in, O_CLOEXEC)) throw std::runtime_error(std::string("pipe: ") + std::strerror(errno));
-    if (pipe2(out, O_CLOEXEC)) {
+    if (cloexec_pipe(in)) throw std::runtime_error(std::string("pipe: ") + std::strerror(errno));
+    if (cloexec_pipe(out)) {
         int e = errno;
         close(in[0]);
         close(in[1]);

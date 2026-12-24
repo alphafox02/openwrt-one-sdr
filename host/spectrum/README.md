@@ -21,11 +21,15 @@ title change.
 ## Build and run
 
 ```sh
-make                                   # needs zlib and FFTW3 (single precision)
+make                                   # Linux or macOS; needs zlib and FFTW3 (single precision)
 build/w1700k-spectrum --no-controller --center 2437 --rate 40 \
     --stream /w1700k-stream --listen 127.0.0.1:8073
 # then open http://127.0.0.1:8073
 ```
+
+On macOS, `brew install fftw pkg-config` provides the library. The event loop
+and the few calls that differ between the two systems are in `src/os_*.cpp`
+(added for this project).
 
 `--no-controller` runs it as a passive viewer. Its controller is a pluggable
 child process (newline-delimited JSON on stdio); a controller that drives this
