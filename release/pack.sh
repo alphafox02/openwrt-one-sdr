@@ -36,6 +36,7 @@ cp "$IMG" "$OUT/openwrt-one-sdr-$VER-squashfs-sysupgrade.itb"
 echo "host bring-up + firmware patcher"
 cp "$ROOT/init/setup.sh"                       "$BUNDLE/setup.sh"
 cp "$ROOT/firmware/streaming/apply-producer.py" "$BUNDLE/apply-producer.py"
+cp "$ROOT/firmware/streaming/producer.bin"      "$BUNDLE/producer.bin"
 cp "$ROOT/tools/wm_regions.py"                  "$BUNDLE/wm_regions.py"
 
 echo "drivers"
