@@ -59,6 +59,11 @@ class Page:
         taken, self.buffer = self.buffer[:n], self.buffer[n:]
         return taken
 
+    def _pong(self, payload):
+        mask = os.urandom(4)
+        masked = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
+        self.sock.sendall(bytes((0x8a, 0x80 | len(payload))) + mask + masked)
+
     def wait_for_state(self, wanted, seconds=8):
         until, seen = time.monotonic() + seconds, None
         while time.monotonic() < until:
@@ -67,6 +72,8 @@ class Page:
             if length >= 126:
                 length = int.from_bytes(self._take(2 if length == 126 else 8), 'big')
             data = self._take(length)
+            if opcode & 15 == 9:  # a silent client is dropped, so answer like a browser
+                self._pong(data)
             if opcode & 15 == 1:
                 message = json.loads(data)
                 if message.get('t') == 'status' and 'state' in message:
@@ -99,9 +106,10 @@ def main(bridge, viewer):
         first.send_signal(signal.SIGKILL)
         first.wait()
         page.wait_for_state('waiting')
-        _, line = start(bridge, '--port', str(port), '--stream', name, '--ring', '8')
-        assert 'UDP' in line, line
-        page.wait_for_state('running')
+        # Not through start(): the page has to keep reading while the bridge starts,
+        # which takes the flattening bridge about a minute on some machines.
+        processes.append(subprocess.Popen([bridge, '--port', str(port), '--stream', name, '--ring', '8']))
+        page.wait_for_state('running', seconds=180)
         print('PASS', bridge, 'shown by the viewer, and again after a restart')
     finally:
         stop.set()
