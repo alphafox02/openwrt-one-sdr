@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Changed for openwrt-one-sdr: epoll, eventfd and accept4 moved behind os.h, for macOS.
 #include "web.h"
 
 #include <algorithm>

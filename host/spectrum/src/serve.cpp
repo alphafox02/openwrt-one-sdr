@@ -76,8 +76,7 @@ double wall_ms()
     return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-// Seconds on the stream's clock, which its timestamps are in. Changed for openwrt-one-sdr: on macOS
-// std::chrono::steady_clock is a different clock.
+// Seconds on the stream's clock, which its timestamps are in.
 double stream_s() { return w1700k_stream_now_ns() / 1e9; }
 
 // A whole number in [low, high] from a client message.

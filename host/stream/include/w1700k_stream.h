@@ -154,8 +154,7 @@ static inline struct w1700k_stream_header *w1700k_stream_open(const char *name, 
 		errno = EPROTO;
 		return NULL;
 	}
-	/* Changed for openwrt-one-sdr: macOS rounds the object up to a whole page, so it may be
-	 * longer than total_bytes. */
+	/* The object may be longer than total_bytes: macOS rounds it up to a whole page. */
 	h = (struct w1700k_stream_header *)mmap(NULL, (size_t)st.st_size,
 						writable ? PROT_READ | PROT_WRITE : PROT_READ, MAP_SHARED, fd, 0);
 	close(fd);

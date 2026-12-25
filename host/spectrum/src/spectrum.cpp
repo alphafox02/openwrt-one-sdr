@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Changed for openwrt-one-sdr: Job moved to spectrum.h, for macOS.
 #include "spectrum.h"
 
 #include <algorithm>

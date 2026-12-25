@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Changed for openwrt-one-sdr: Job is defined here, for macOS.
 // Live power spectrum of the stream: windowed FFTs of evenly spaced blocks of samples, combined
 // per frame and converted to dBFS. Frames are computed in parallel, each by one worker, straight
 // from the stream's shared ring (stream.h).

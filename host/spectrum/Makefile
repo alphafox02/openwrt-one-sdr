@@ -9,7 +9,6 @@ PREFIX ?= /usr/local
 override CXXFLAGS += -std=c++17 -pthread -I../stream/include $(WARNINGS)
 LDLIBS += -pthread -lz
 
-# Changed for openwrt-one-sdr: also builds on macOS.
 ifeq ($(shell uname -s),Darwin)
 OS := darwin
 override CXXFLAGS += $(shell pkg-config --cflags fftw3f)

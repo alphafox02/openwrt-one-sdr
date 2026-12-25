@@ -22,8 +22,8 @@ void StreamClient::refresh()
     size_t bytes = 0;
     w1700k_stream_header *h = w1700k_stream_open(name_.c_str(), 1, &bytes);
     if (!h) return;
-    // A stopped service's object stays under the name until a new service replaces it. Changed for
-    // openwrt-one-sdr: told apart by process, because macOS gives shared memory no inode.
+    // A stopped service's object stays under the name until a new service replaces it;
+    // the process id tells them apart.
     if (current && h->service_pid == current->header()->service_pid) {
         munmap(h, bytes);
         return;

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Changed for openwrt-one-sdr: the event loop is a Poller (os.h), for macOS.
 // A small HTTP/1.1 and WebSocket server (RFC 6455, with permessage-deflate,
 // RFC 7692) on one event-loop thread: static files, and WebSocket clients at /ws.
 #pragma once

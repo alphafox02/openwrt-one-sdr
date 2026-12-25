@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Changed for openwrt-one-sdr: pipe2 moved behind os.h, for macOS.
 #include "child.h"
 #include "os.h"
 
