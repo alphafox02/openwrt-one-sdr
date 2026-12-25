@@ -2,9 +2,8 @@
 """Drive both bridges on localhost; check malformed input and SHM boundaries.
 Usage: python3 tests/test_bridge.py /path/to/vita49-shm /path/to/vita49-shm-flat
 """
-import mmap
 import os
-from pathlib import Path
+from multiprocessing import shared_memory
 import socket
 import struct
 import subprocess
@@ -25,17 +24,16 @@ def wait_for(fn):
 
 for binary in sys.argv[1:]:
     name=f'owrt-test-{os.getpid()}'
-    path=Path('/dev/shm')/name
     sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
     sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]; sock.close()
     sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
     env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0')
     proc=subprocess.Popen([binary,'--port',str(port),'--stream','/'+name,'--ring','8'],
                           stderr=subprocess.PIPE,env=env)
-    mem=None
+    shm=mem=None
     try:
         assert b'UDP' in proc.stderr.readline(), 'bridge failed to start'
-        with path.open('r+b') as f: mem=mmap.mmap(f.fileno(),0)
+        shm=shared_memory.SharedMemory(name); mem=shm.buf
         def u64(off): return struct.unpack_from('=Q',mem,off)[0]
         def send(pkt): sock.sendto(pkt,('127.0.0.1',port))
         # The underflow reproducer, missing context bodies, and truncated UDP.
@@ -59,8 +57,8 @@ for binary in sys.argv[1:]:
         wait_for(lambda:u64(136)>run and u64(144)>=1)
         print('PASS',binary,'malformed/truncated packets, samples, gap and rate-change boundaries')
     finally:
-        if mem is not None: mem.close()
         sock.close(); proc.terminate(); proc.wait(timeout=3)
         errors=proc.stderr.read().decode(); proc.stderr.close()
-        path.unlink(missing_ok=True)
+        if shm is not None:
+            mem=None; shm.close(); shm.unlink()
         assert 'Sanitizer' not in errors,errors

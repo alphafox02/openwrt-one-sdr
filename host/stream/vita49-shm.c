@@ -8,20 +8,18 @@
  *
  *   vita49-shm [--port 4991] [--stream /w1700k-stream] [--ring 2048]
  */
-#define _GNU_SOURCE
-#include <arpa/inet.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "w1700k_stream.h"
 #include "vrt-parse.h"
+#include "udp_rx.h"
 
 #define LOAD(p)   __atomic_load_n((p), __ATOMIC_ACQUIRE)
 #define STORE(p,v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
@@ -60,27 +58,11 @@ int main(int argc, char **argv)
 	STORE(&h->run, (uint64_t)1);
 	STORE(&h->run_started_ns, now_ns());
 
-	int s = socket(AF_INET, SOCK_DGRAM, 0);
-	struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(port),
-				  .sin_addr.s_addr = htonl(INADDR_ANY) };
-	int rb = 16 << 20; setsockopt(s, SOL_SOCKET, SO_RCVBUF, &rb, sizeof(rb));
-	struct timeval tv = { .tv_sec = 0, .tv_usec = 200000 };   /* wake to refresh heartbeat */
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-	if (bind(s, (void *)&sa, sizeof(sa))) { perror("bind"); return 1; }
+	struct udp_rx *rx = udp_rx_open(port, 16 << 20);
+	if (!rx) return 1;
 	fprintf(stderr, "vita49-shm: UDP :%d -> shm %s (%llu slices, %.1f MiB)\n",
 		port, name, (unsigned long long)ring, total / 1048576.0);
 
-	/* batched receive: ~78k datagrams/s at 40 MSps vrt8 would swamp per-packet
-	 * recvfrom; recvmmsg grabs a burst per syscall. */
-	enum { VLEN = 128 };
-	static uint8_t bufs[VLEN][2048];
-	struct mmsghdr msgs[VLEN];
-	struct iovec iov[VLEN];
-	for (int i = 0; i < VLEN; i++) {
-		iov[i].iov_base = bufs[i]; iov[i].iov_len = sizeof(bufs[i]);
-		memset(&msgs[i].msg_hdr, 0, sizeof(msgs[i].msg_hdr));
-		msgs[i].msg_hdr.msg_iov = &iov[i]; msgs[i].msg_hdr.msg_iovlen = 1;
-	}
 	int16_t *slicebuf = malloc(W1700K_STREAM_SLICE * 2 * sizeof(int16_t));
 	uint64_t index = 0;      /* slice index being filled */
 	unsigned fill = 0;       /* complex samples in slicebuf */
@@ -90,7 +72,7 @@ int main(int argc, char **argv)
 	uint64_t last_hb = 0, datagrams = 0;
 
 	for (;;) {
-		int got = recvmmsg(s, msgs, VLEN, MSG_WAITFORONE, 0);
+		int got = udp_rx_recv(rx);
 		uint64_t t_ns = now_ns();
 		if (t_ns - last_hb > 100000000ull) {          /* heartbeat ~10 Hz, data or not */
 			STORE(&h->heartbeat_ns, t_ns);
@@ -99,10 +81,10 @@ int main(int argc, char **argv)
 		}
 		if (got <= 0) continue;
 		for (int mi = 0; mi < got; mi++) {
-			const uint8_t *d = bufs[mi];
-			unsigned n = msgs[mi].msg_len;
+			const uint8_t *d = udp_rx_data(rx, mi);
+			unsigned n = udp_rx_len(rx, mi);
             struct vrt_packet pkt;
-            int kind = (msgs[mi].msg_hdr.msg_flags & MSG_TRUNC) ? 0 : vrt_parse(d, n, &parser, &pkt);
+            int kind = udp_rx_truncated(rx, mi) ? 0 : vrt_parse(d, n, &parser, &pkt);
             if (!kind) { STORE(&h->bad, LOAD(&h->bad)+1); pending_boundary = 1; continue; }
             if (kind == 1) {
                 STORE(&h->radio_sample_rate, parser.rate_fixed >> 20);

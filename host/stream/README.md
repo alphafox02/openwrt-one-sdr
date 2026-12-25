@@ -5,9 +5,10 @@ emit it, receive it, or check it.
 
 | File | Role |
 | --- | --- |
-| `vita49-shm.c` | the bridge. Receives the VITA 49 UDP stream (batched with `recvmmsg`), converts each sample to the viewer's 14-bit scale, and publishes it into the `/w1700k-stream` shared-memory ring the viewer reads. Ci16 is shifted back from the 14-bit left-justified form; Ci8 is scaled up. |
+| `vita49-shm.c` | the bridge. Receives the VITA 49 UDP stream (batched; see `udp_rx.h`), converts each sample to the viewer's 14-bit scale, and publishes it into the `/w1700k-stream` shared-memory ring the viewer reads. Ci16 is shifted back from the 14-bit left-justified form; Ci8 is scaled up. |
 | `vita49-shm-flat.cpp` | the bridge with optional on-stream DSP: the passband flatten (honouring the viewer's shared-memory flatten word) and an opt-in DC blocker (`--dc-block`). Use in place of `vita49-shm.c` when either correction is wanted. |
 | `flatten.{h,cpp}` | the decimation roll-off correction (a fixed linear-phase FIR, overlap-save). Vendored from W1700K-SDR (MIT); the per-rate roll-off tables are re-measured for the MT7981. |
+| `udp_rx*.{c,h}` | the bridges' batched UDP receive: `recvmmsg` on Linux, a drain loop on macOS. A refused receive buffer is fatal: on macOS raise `kern.ipc.maxsockbuf`. |
 | `iq-vita49.c` | a VITA 49 emitter. Reads interleaved IQ (Ci8 or Ci16) from a file or stdin and sends it as VRT over UDP — a periodic IF-Context packet plus Signal-Data packets. Used to replay or test against any VITA 49 receiver. |
 | `vrt-save.c` | a minimal lossless VITA 49 receiver. Writes the decoded int16 IQ to a file for offline analysis and prints the detected centre frequency, sample rate and data format. |
 | `vrt-check.c` | sequence and integrity check over a received VITA 49 stream. |
@@ -17,10 +18,9 @@ emit it, receive it, or check it.
 ## Build
 
 ```sh
-cc -O2 -I include -o vita49-shm vita49-shm.c -lrt
+make          # vita49-shm and vita49-shm-flat, on Linux and macOS
 cc -O2 -o iq-vita49 iq-vita49.c
 cc -O2 -o vrt-save  vrt-save.c
-c++ -O2 -std=c++17 -I . -o vita49-shm-flat vita49-shm-flat.cpp flatten.cpp -lfftw3f -lrt
 ```
 
 ## VITA 49 framing

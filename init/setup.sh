@@ -155,7 +155,7 @@ Reboot the board to apply:   ssh -i $KEY root@$BOARD reboot
 
 After it comes back on the 2.5 GbE link (board 10.77.0.10), on this host:
   init/host-link.sh <your-2.5GbE-iface>           # 10.77.0.11/24 on the cable
-  ./vita49-shm --port 4991 --stream /w1700k-stream &
+  host/stream/vita49-shm --port 4991 --stream /w1700k-stream &
   host/spectrum/build/w1700k-spectrum --center 2437 --rate 40 \\
       --stream /w1700k-stream --listen 127.0.0.1:8073
 Then open http://127.0.0.1:8073

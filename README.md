@@ -122,12 +122,12 @@ firmware that is patched locally on your own board and never redistributed (see
    bring the link up:
    ```sh
    make -C host/spectrum                 # the vendored viewer (zlib + FFTW3f)
-   cc -O2 -I host/stream/include -o vita49-shm host/stream/vita49-shm.c -lrt
+   make -C host/stream
    init/host-link.sh <your-2.5GbE-iface> # sets the host to 10.77.0.11/24
    ```
 4. **Stream and view:**
    ```sh
-   ./vita49-shm --port 4991 --stream /w1700k-stream &
+   host/stream/vita49-shm --port 4991 --stream /w1700k-stream &
    host/spectrum/build/w1700k-spectrum --center 2437 --rate 40 \
        --stream /w1700k-stream --listen 127.0.0.1:8073
    ```
@@ -154,7 +154,7 @@ python3 firmware/streaming/build.py /tmp/fw --pool   # patches a local firmware 
 
 # 3. host tools
 make -C host/spectrum
-cc -O2 -I host/stream/include -o vita49-shm host/stream/vita49-shm.c -lrt
+make -C host/stream
 
 # 4. stage the driver, firmware, tools and services to a board with gold backups
 init/deploy.sh <board-ip>   # then reboot to apply
