@@ -55,13 +55,17 @@ together; `rebuild.py` with no arguments does that. See
 
 ## 3. The nds32 toolchain
 
-The firmware producer is nds32 and needs GCC 10.5 (the last with nds32) plus
-Binutils 2.42, built as a freestanding cross toolchain:
+The firmware producer is nds32 assembly and needs only Binutils 2.42:
 
 ```sh
-# binutils 2.42, then gcc 10.5.0, configured --target=nds32le-elf
-#   --disable-libssp --without-headers --enable-languages=c --disable-nls
-# install to a prefix on PATH; copy nds32le-elf/lib/ldscripts to tools/ldscripts
+# in an unpacked binutils-2.42, from an empty build directory:
+../binutils-2.42/configure --target=nds32le-elf --prefix=$PREFIX \
+    --disable-nls --disable-werror --disable-gdb --disable-sim
+make MAKEINFO=true && make install MAKEINFO=true
+
+# the build scripts look for the tools in this repository's tools/ directory
+for t in as ld objcopy; do ln -s $PREFIX/bin/nds32le-elf-$t tools/nds32-$t; done
+ln -s $PREFIX/nds32le-elf/lib/ldscripts tools/ldscripts
 ```
 
 ## 4. The firmware producer
@@ -71,6 +75,13 @@ dedicated-pool partition:
 
 ```sh
 python3 firmware/streaming/build.py /tmp/fw --pool   # writes wm-window-dma.bin
+```
+
+After changing `window_dma.S`, also regenerate the pre-assembled copy that
+`apply-producer.py` installs, and commit it with the source:
+
+```sh
+python3 firmware/streaming/build.py --producer       # writes producer.bin
 ```
 
 See [../firmware/streaming/README.md](../firmware/streaming/README.md).

@@ -355,6 +355,8 @@ timeout_recorded:
 alloc_failed:
  movi $r0, 7
  swi $r0, [$r14]
+ cctl $r14, L1D_VA_WB
+ dsb
  movi $r0, 0
  pop25 $r14, 48
 

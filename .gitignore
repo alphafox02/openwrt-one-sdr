@@ -1,6 +1,7 @@
 # Build trees, SDKs, toolchains and generated binaries
 build/
 *.bin
+!/firmware/streaming/producer.bin
 *.ko
 *.pcap
 *.sigmf-*

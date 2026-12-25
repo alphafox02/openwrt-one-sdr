@@ -10,7 +10,7 @@ redistributed. For the step-by-step bring-up see the project
 | Asset | What it is |
 | --- | --- |
 | `openwrt-one-sdr-<ver>-squashfs-sysupgrade.itb` | a flashable OpenWrt One image at the pinned OpenWrt version, carrying the **stock** MediaTek Wi-Fi firmware exactly as OpenWrt ships it, plus this project's mt76 SDR driver. Flash it like any OpenWrt sysupgrade. |
-| `openwrt-one-sdr-<ver>-sdr-tools.tar.gz` | everything the host needs to bring the board up without a build tree: `setup.sh`, the pre-assembled firmware patcher (`apply-producer.py` + `wm_regions.py`), the pre-built SDR driver and a stock driver for recovery, the cross-compiled on-device tools, the capture/control scripts, and the boot guards and services. |
+| `openwrt-one-sdr-<ver>-sdr-tools.tar.gz` | everything the host needs to bring the board up without a build tree: `setup.sh`, the pre-assembled firmware patcher (`apply-producer.py` + `producer.bin` + `wm_regions.py`), the pre-built SDR driver and a stock driver for recovery, the cross-compiled on-device tools, the capture/control scripts, and the boot guards and services. |
 | `SHA256SUMS` | checksums for every asset above. |
 
 ## The firmware, and why it is never in a release
@@ -33,8 +33,8 @@ its output is byte-identical to building the firmware from source with
 
 From a completed source build (see [docs/reproduce.md](../docs/reproduce.md)) the
 release assets are assembled by `release/pack.sh`, which copies the OpenWrt image,
-cross-compiles the on-device tools, pre-assembles the producer into
-`apply-producer.py`, lays out the `sdr-tools` bundle, and writes `SHA256SUMS`. The
+cross-compiles the on-device tools, copies the patcher with its
+pre-assembled producer, lays out the `sdr-tools` bundle, and writes `SHA256SUMS`. The
 image and the compiled binaries are build outputs and are not committed to the
 repository (see `.gitignore`); the release is how they are distributed, with the
 corresponding source being this repository.
