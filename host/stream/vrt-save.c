@@ -18,7 +18,7 @@
 
 #include "vrt-parse.h"
 
-/* One packet's samples at a time: a call per sample cannot keep up with 40 Msps. */
+/* One packet's samples at a time, to keep up with 40 Msps. */
 static void decode(const struct vrt_state *s, const uint8_t *p, size_t count, int16_t *iq)
 {
 	if (s->packed)
@@ -56,6 +56,7 @@ int main(int argc, char **argv)
 	while (got < want) {
 		ssize_t n = recvfrom(s, d, sizeof(d), 0, 0, 0);
 		if (n < 0) {
+			if (errno == EINTR) continue;  /* Linux, resuming a stopped process */
 			if (errno != EAGAIN && errno != EWOULDBLOCK) perror("recvfrom");
 			break;
 		}
