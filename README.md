@@ -29,6 +29,8 @@ The MT7981 radio streams 14-bit IQ as VITA 49 over the 2.5 GbE port to a Linux h
 viewer renders the live spectrum (upper trace) and waterfall (lower panel) in the browser. The moving
 energy is real Wi-Fi traffic in the local environment.</em></p>
 
+It also runs on the GL.iNet GL-MT3000, loaded by hand: see [docs/gl-mt3000.md](docs/gl-mt3000.md).
+
 ## What it does
 
 | | |

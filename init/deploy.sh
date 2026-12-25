@@ -12,6 +12,12 @@ KEY=${2:-$HOME/.ssh/owrt_one}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ssh_board() { ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "root@$BOARD" "$@"; }
 copy_board() { scp -O -i "$KEY" -o StrictHostKeyChecking=accept-new "$@"; }
+
+# This installs services that run at boot and has only been tested on the OpenWrt One.
+[ "$(ssh_board cat /tmp/sysinfo/board_name)" = openwrt,one ] || {
+    echo "refusing: $0 is only for the OpenWrt One (other boards: tools/live/sdr-push.sh)" >&2
+    exit 1
+}
 KO="$ROOT/build/openwrt/build_dir/target-aarch64_cortex-a53_musl/linux-mediatek_filogic/mt76-2024.10.28~c246fa54/mt7915/mt7915e.ko"
 TC="$ROOT/build/openwrt/staging_dir/toolchain-aarch64_cortex-a53_gcc-13.3.0_musl/bin/aarch64-openwrt-linux-musl-gcc"
 export STAGING_DIR="$ROOT/build/openwrt/staging_dir"
