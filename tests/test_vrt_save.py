@@ -95,6 +95,25 @@ class Record(unittest.TestCase):
                - before.children_user - before.children_system)
         self.assertLess(cpu, packets * per_packet / 40e6, 'slower than the radio delivers')
 
+    def test_recording_survives_being_suspended(self):
+        def send(port, saver):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            fmt = (1 << 29) | (7 << 6) | 7
+            sock.sendto(struct.pack('>IIIQQII', 0x40000009, 1, (1 << 27) | (1 << 21) | (1 << 15),
+                                    2437000000 << 20, 40000000 << 20, fmt, 0), ('127.0.0.1', port))
+            packet = lambda n: struct.pack('>II', 0x10000000 | n << 16 | 3, 1) + bytes(4)
+            sock.sendto(packet(0), ('127.0.0.1', port))
+            time.sleep(0.3)  # waiting for the next packet, with the idle timeout set
+            os.kill(saver.pid, signal.SIGSTOP)
+            time.sleep(0.1)
+            os.kill(saver.pid, signal.SIGCONT)
+            time.sleep(0.1)
+            sock.sendto(packet(1), ('127.0.0.1', port))
+            sock.close()
+        code, data, errors = self.record(None, None, 4, send)
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(len(data), 4 * 4)
+
     def test_short_stream_ends_and_reports(self):
         code, data, errors = self.record('ci16', bytes(4 * 1024), 1_000_000)
         self.assertEqual(code, 1, errors)
