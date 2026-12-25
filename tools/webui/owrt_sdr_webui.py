@@ -66,6 +66,23 @@ def decode(window):
     return p0, p1
 
 
+def start_iqd_command(port, iqd="/root/iqd", log="/tmp/iqd.log"):
+    """Router shell command that starts the capture daemon unless it is running."""
+    return (f"pidof {os.path.basename(iqd)} >/dev/null || "
+            f"({iqd} --port {port} >{log} 2>&1 & sleep 1; cat {log})")
+
+
+def parse_centre_hz(iw_dev_output):
+    """Centre of the first 2.4 GHz block in `iw dev`; 0.0 if there is none.
+
+    The radio captures around center1, which at 40 MHz is not the primary channel.
+    """
+    for primary, centre in re.findall(r"channel \d+ \((\d+) MHz\).*?center1: (\d+) MHz", iw_dev_output):
+        if int(primary) < 3000:
+            return int(centre) * 1e6
+    return 0.0
+
+
 def psd_dbfs(x, n):
     """Averaged Hann periodogram, DC centred, scaled so a full-scale tone ~ 0 dBFS."""
     win = np.hanning(n)
@@ -92,10 +109,8 @@ class Stream(threading.Thread):
 
     def ensure_iqd(self):
         """Make sure the iqd daemon is running on the router (start it if not)."""
-        r = subprocess.run(ssh_cmd(self.cfg,
-            "pgrep -f /root/iqd >/dev/null || "
-            "(/root/iqd --port %d >/tmp/iqd.log 2>&1 & sleep 1; cat /tmp/iqd.log)"
-            % self.cfg.iqd_port), capture_output=True, text=True, timeout=20)
+        r = subprocess.run(ssh_cmd(self.cfg, start_iqd_command(self.cfg.iqd_port)),
+                           capture_output=True, text=True, timeout=20)
         if "not found" in (r.stdout + r.stderr):
             raise RuntimeError("iqd not on router (/root/iqd); build+push it first")
 
@@ -104,10 +119,7 @@ class Stream(threading.Thread):
                               text=True, timeout=15).stdout
 
     def centre_hz(self):
-        for mhz in re.findall(r"channel \d+ \((\d+) MHz\)", self.iw_dev()):
-            if int(mhz) < 3000:
-                return int(mhz) * 1e6
-        return 0.0
+        return parse_centre_hz(self.iw_dev())
 
     def scan_aps(self):
         """One-shot neighbour scan on the 2.4 GHz vif (before streaming starts)."""
