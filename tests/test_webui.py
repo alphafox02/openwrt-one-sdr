@@ -41,7 +41,7 @@ class StartDaemon(unittest.TestCase):
             def script(name, body):
                 (tmp / name).write_text('#!/bin/sh\n' + body + '\n')
                 (tmp / name).chmod(0o755)
-            # BusyBox `pgrep -f` also matches the shell that runs it.
+            # BusyBox `pgrep -f` matches the shell that runs it.
             script('pgrep', 'ps -o command= -p $PPID | grep -q -- "$2"')
             script('pidof', 'exit 1')
             script('iqd', f'echo started "$@" > {tmp}/started')

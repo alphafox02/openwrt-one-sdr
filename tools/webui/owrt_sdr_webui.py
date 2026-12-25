@@ -68,7 +68,6 @@ def decode(window):
 
 def start_iqd_command(port, iqd="/root/iqd", log="/tmp/iqd.log"):
     """Router shell command that starts the capture daemon unless it is running."""
-    # pidof, not pgrep -f: BusyBox pgrep -f matches the shell running this line.
     return (f"pidof {os.path.basename(iqd)} >/dev/null || "
             f"({iqd} --port {port} >{log} 2>&1 & sleep 1; cat {log})")
 
